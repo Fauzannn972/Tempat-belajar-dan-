@@ -1,4 +1,4 @@
-/* home-ui.js — UI Beranda CendekiaLab (tanpa cloud) */
+/* home-ui.js — CendekiaLab Home UI v4 */
 (function () {
   const HOME_HTML = `
   <div id="view-home" class="ch-home">
@@ -99,14 +99,15 @@
 
   function showHome() {
     const home = document.getElementById('view-home');
-    if (home) home.classList.remove('hidden');
-    document.body.classList.add('cendekia-home');
+    if (!home) return;
+    home.classList.remove('hidden');
+    document.body.classList.add('home-active', 'cendekia-home');
   }
 
   function hideHome() {
     const home = document.getElementById('view-home');
     if (home) home.classList.add('hidden');
-    document.body.classList.remove('cendekia-home');
+    document.body.classList.remove('home-active');
   }
 
   function clickOldNav(id) {
@@ -119,7 +120,7 @@
       settings: ['pengaturan', 'profil', 'backup'],
       notif: ['notif']
     };
-    const cands = [
+    const sels = [
       `[data-action="nav"][data-id="${id}"]`,
       `[data-nav="${id}"]`,
       `[data-view="${id}"]`,
@@ -127,13 +128,12 @@
       `#sidebar [data-id="${id}"]`,
       `.sidebar [data-id="${id}"]`
     ];
-    for (const sel of cands) {
-      const el = document.querySelector(sel);
+    for (const s of sels) {
+      const el = document.querySelector(s);
       if (el && !el.closest('#view-home')) { el.click(); return true; }
     }
     const kws = keywords[id] || [id];
-    const nodes = document.querySelectorAll('button, a, [role="button"]');
-    for (const n of nodes) {
+    for (const n of document.querySelectorAll('button, a, [role="button"]')) {
       if (n.closest('#view-home')) continue;
       const t = (n.textContent || '').toLowerCase();
       if (kws.some(k => t.includes(k))) { n.click(); return true; }
@@ -143,7 +143,7 @@
 
   function mount() {
     if (!document.getElementById('view-home')) {
-      document.body.insertAdjacentHTML('beforeend', HOME_HTML);
+      document.body.insertAdjacentHTML('afterbegin', HOME_HTML);
     }
     showHome();
   }
@@ -151,53 +151,46 @@
   function bind() {
     document.addEventListener('click', (e) => {
       const el = e.target.closest('[data-action]');
-      if (el) {
-        const act = el.dataset.action;
-        const id = el.dataset.id;
-        if (act === 'open-tips') {
-          alert('Tips CendekiaLab:\nKonsisten belajar 30 menit setiap hari lebih efektif daripada semalam suntuk.');
-          return;
-        }
-        if (act === 'open-all-menu') {
-          hideHome();
-          setTimeout(() => {
-            const btn = document.querySelector(
-              '[data-action="toggle-sidebar"], #menuBtn, .menu-btn, .hamburger, [aria-label*="menu" i]'
-            );
-            if (btn && !btn.closest('#view-home')) btn.click();
-          }, 30);
-          return;
-        }
-        if (act === 'nav' && id) {
-          if (id === 'home' || id === 'beranda') {
-            showHome();
-            return;
-          }
-          hideHome();
-          setTimeout(() => {
-            if (!clickOldNav(id)) {
-              const btn = document.querySelector('[data-action="toggle-sidebar"], #menuBtn, .menu-btn, .hamburger');
-              if (btn && !btn.closest('#view-home')) btn.click();
-            }
-          }, 30);
-          return;
-        }
-        if (act === 'continue-learn') {
-          hideHome();
-          setTimeout(() => {
-            if (!clickOldNav('peta')) clickOldNav('modul');
-          }, 30);
-        }
-      }
+      if (!el) return;
+      const act = el.dataset.action;
+      const id = el.dataset.id;
 
-      // Jika user klik menu Beranda bawaan app.js, tampilkan lagi UI baru
-      const old = e.target.closest('button, a, [role="button"]');
-      if (old && !old.closest('#view-home')) {
-        const txt = (old.textContent || '').toLowerCase().trim();
-        const id = (old.dataset.id || old.dataset.view || '').toLowerCase();
-        if (id === 'home' || id === 'beranda' || txt === 'beranda') {
-          setTimeout(showHome, 50);
-        }
+      if (act === 'open-tips') {
+        alert('Tips CendekiaLab:\nKonsisten belajar 30 menit setiap hari lebih efektif daripada semalam suntuk.');
+        return;
+      }
+      if (act === 'open-all-menu') {
+        hideHome();
+        setTimeout(() => {
+          const btn = document.querySelector('#menuBtn, .menu-btn, .hamburger, [aria-label*="menu" i], [data-action="toggle-sidebar"]');
+          if (btn && !btn.closest('#view-home')) btn.click();
+        }, 40);
+        return;
+      }
+      if (act === 'open-search') {
+        hideHome();
+        setTimeout(() => {
+          const btn = document.querySelector('[data-action="search"], #searchBtn, .search-btn, input[type="search"]');
+          if (btn && !btn.closest('#view-home')) btn.click();
+        }, 40);
+        return;
+      }
+      if (act === 'nav' && id) {
+        if (id === 'home' || id === 'beranda') { showHome(); return; }
+        hideHome();
+        setTimeout(() => {
+          if (!clickOldNav(id)) {
+            const btn = document.querySelector('#menuBtn, .menu-btn, .hamburger, [data-action="toggle-sidebar"]');
+            if (btn && !btn.closest('#view-home')) btn.click();
+          }
+        }, 40);
+        return;
+      }
+      if (act === 'continue-learn') {
+        hideHome();
+        setTimeout(() => {
+          if (!clickOldNav('peta')) clickOldNav('modul');
+        }, 40);
       }
     }, { passive: true });
   }
@@ -208,10 +201,6 @@
   }
 
   window.CendekiaHomeUI = { showHome, hideHome };
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', init);
-  } else {
-    init();
-  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
 })();
