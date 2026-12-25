@@ -1,8 +1,8 @@
-/* home-ui.js — Bank Soal & alur belajar ala aimasukptn (local-first, tanpa cloud) */
+/* home-ui.js — CendekiaLab v10: Bank Soal ala aimasukptn + integrasi engine lama */
 (function () {
   'use strict';
 
-  const OWN_DB = 'cendekia_bank_v1';
+  const OWN_DB = 'cendekia_bank_v2';
   const FILTERS = ['TKA', 'SEMUA', 'SD', 'SMP', 'SMA', 'OSN', 'KULIAH'];
   const SUBJ_META = {
     'Bahasa Indonesia': { ico: '📕', cls: 'ak-ico-bindo' },
@@ -17,11 +17,14 @@
     'Teknik Elektro': { ico: '⚡', cls: 'ak-ico-default' },
     'Ekonomi': { ico: '📈', cls: 'ak-ico-default' },
     'Hukum': { ico: '⚖️', cls: 'ak-ico-default' },
-    'Psikologi': { ico: '🧠', cls: 'ak-ico-default' }
+    'Psikologi': { ico: '🧠', cls: 'ak-ico-default' },
+    'Sejarah': { ico: '🏛️', cls: 'ak-ico-default' },
+    'Geografi': { ico: '🗺️', cls: 'ak-ico-default' },
+    'Sosiologi': { ico: '👥', cls: 'ak-ico-default' }
   };
 
   const state = {
-    tab: 'latihan',
+    tab: 'latihan', // default langsung Bank Soal seperti aimasukptn
     filter: 'TKA',
     query: '',
     selectedSubject: 'Matematika',
@@ -32,12 +35,46 @@
   };
 
   let ownDB = null;
+  let appDB = null;
   let bound = false;
+
+  /* ---------- Utils ---------- */
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[c]));
+  }
+
+  function shuffle(arr) {
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+  }
+
+  function normAns(a, opts) {
+    if (typeof a === 'number' && Number.isInteger(a) && a >= 0 && a < opts.length) return a;
+    if (typeof a === 'string') {
+      const s = a.trim();
+      if (/^\d+$/.test(s)) {
+        const n = parseInt(s, 10);
+        if (n >= 0 && n < opts.length) return n;
+      }
+      if (/^[A-Ea-e]$/.test(s)) {
+        const n = s.toUpperCase().charCodeAt(0) - 65;
+        if (n >= 0 && n < opts.length) return n;
+      }
+      const idx = opts.findIndex((o) => String(o).trim() === s);
+      if (idx !== -1) return idx;
+    }
+    return 0;
+  }
 
   /* ---------- IndexedDB ---------- */
   function openOwnDB() {
     return new Promise((resolve, reject) => {
-      const req = indexedDB.open(OWN_DB, 1);
+      const req = indexedDB.open(OWN_DB, 2);
       req.onupgradeneeded = () => {
         const db = req.result;
         if (!db.objectStoreNames.contains('sets')) db.createObjectStore('sets', { keyPath: 'id' });
@@ -63,13 +100,13 @@
 
   function dbPut(db, store, val) {
     if (!db || !db.objectStoreNames.contains(store)) return Promise.resolve();
-    return new Promise((resolve, reject) => {
+    return new Promise((resolve) => {
       try {
         const tx = db.transaction(store, 'readwrite');
         tx.objectStore(store).put(val);
         tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-      } catch (e) { reject(e); }
+        tx.onerror = () => resolve();
+      } catch (e) { resolve(); }
     });
   }
 
@@ -96,11 +133,11 @@
           settled = true;
           const db = req.result;
           if (db.objectStoreNames.contains('packs') || db.objectStoreNames.contains('syll')) resolve(db);
-          else { db.close(); resolve(null); }
+          else { try { db.close(); } catch (e) {} resolve(null); }
         };
         req.onerror = () => { if (!settled) { settled = true; resolve(null); } };
         req.onblocked = () => { if (!settled) { settled = true; resolve(null); } };
-        setTimeout(() => { if (!settled) { settled = true; resolve(null); } }, 900);
+        setTimeout(() => { if (!settled) { settled = true; resolve(null); } }, 700);
       } catch (e) { resolve(null); }
     });
   }
@@ -128,14 +165,71 @@
     return null;
   }
 
-  /* ---------- Sync dari packs aplikasi ---------- */
+  /* ---------- Built-in TKA / SD / SMP / SMA / OSN / Kuliah sets ---------- */
+  function builtinSets() {
+    const mk = (id, title, subject, level, isOsn, questions) => ({
+      id, title, subject, level, isOsn: !!isOsn, builtin: true, questions, updatedAt: Date.now()
+    });
+    const q = (id, text, opt, a, exp) => ({ id, q: text, opt, a, exp });
+
+    return [
+      mk('seed:tka-mat-1', 'Set TKA SMA 2026: Matematika - Gelombang 1', 'Matematika', 'SMA', false, [
+        q('seed:tka-mat-1#q0', 'Jika 2x + 5 = 17, maka nilai x adalah ...', ['4', '5', '6', '7'], 2, '2x = 17 − 5 = 12, sehingga x = 6.'),
+        q('seed:tka-mat-1#q1', 'Nilai dari 3² + 4² adalah ...', ['12', '20', '25', '30'], 2, '3² + 4² = 9 + 16 = 25.'),
+        q('seed:tka-mat-1#q2', 'Gradien garis y = 2x − 3 adalah ...', ['−3', '2', '−2', '3'], 1, 'Bentuk y = mx + c memiliki gradien m = 2.'),
+        q('seed:tka-mat-1#q3', 'Rata-rata dari 4, 6, 8, 10 adalah ...', ['6', '7', '8', '9'], 1, '(4 + 6 + 8 + 10) / 4 = 28 / 4 = 7.'),
+        q('seed:tka-mat-1#q4', 'Nilai dari sin 30° adalah ...', ['0', '1/2', '√2/2', '√3/2'], 1, 'sin 30° = 1/2.')
+      ]),
+      mk('seed:tka-mat-2', 'Set TKA SMA 2026: Matematika - Gelombang 2', 'Matematika', 'SMA', false, [
+        q('seed:tka-mat-2#q0', 'Jika f(x) = 2x + 1, maka f(3) = ...', ['5', '6', '7', '8'], 2, 'f(3) = 2(3) + 1 = 7.'),
+        q('seed:tka-mat-2#q1', 'Akar-akar dari x² − 5x + 6 = 0 adalah ...', ['2 dan 3', '1 dan 6', '−2 dan −3', '2 dan −3'], 0, '(x − 2)(x − 3) = 0, sehingga x = 2 atau x = 3.'),
+        q('seed:tka-mat-2#q2', 'Turunan pertama dari f(x) = x³ adalah ...', ['x²', '2x²', '3x²', '3x'], 2, 'Aturan pangkat: d/dx (x³) = 3x².'),
+        q('seed:tka-mat-2#q3', 'Limit x→2 dari (x² − 4)/(x − 2) adalah ...', ['0', '2', '4', 'Tidak ada'], 2, 'Faktorkan (x−2)(x+2)/(x−2) = x+2, substitusi x=2 → 4.')
+      ]),
+      mk('seed:tka-bindo-1', 'Set TKA SMA 2026: Bahasa Indonesia - Gelombang 1', 'Bahasa Indonesia', 'SMA', false, [
+        q('seed:tka-bindo-1#q0', 'Ide pokok sebuah paragraf biasanya terdapat pada ...', ['kalimat penjelas', 'kalimat utama', 'kalimat terakhir', 'kata hubung'], 1, 'Ide pokok paragraf terdapat pada kalimat utama.'),
+        q('seed:tka-bindo-1#q1', 'Kata baku dari "aktifitas" adalah ...', ['aktifitas', 'aktivitas', 'aktif', 'aktifan'], 1, 'Bentuk baku menurut KBBI adalah aktivitas.'),
+        q('seed:tka-bindo-1#q2', 'Teks yang bertujuan memengaruhi pembaca agar melakukan sesuatu disebut teks ...', ['narasi', 'deskripsi', 'persuasi', 'eksposisi'], 2, 'Teks persuasi bertujuan membujuk/memengaruhi pembaca.'),
+        q('seed:tka-bindo-1#q3', 'Kalimat berikut yang efektif adalah ...', ['Para hadirin-hadirat sekalian dimohon berdiri.', 'Hadirin dimohon berdiri.', 'Para hadirin sekalian dimohon untuk berdiri.', 'Semua para hadirin dimohon berdiri.'], 1, 'Kata hadirin sudah bermakna jamak sehingga tidak perlu "para" dan "sekalian".')
+      ]),
+      mk('seed:tka-bing-1', 'Set TKA SMA 2026: Bahasa Inggris - Gelombang 1', 'Bahasa Inggris', 'SMA', false, [
+        q('seed:tka-bing-1#q0', 'She ___ to school every day.', ['go', 'goes', 'going', 'gone'], 1, 'Subjek tunggal orang ketiga (she) menggunakan verb + s: goes.'),
+        q('seed:tka-bing-1#q1', 'The opposite of "big" is ...', ['tall', 'small', 'long', 'wide'], 1, 'Antonim dari big adalah small.'),
+        q('seed:tka-bing-1#q2', 'They ___ playing football now.', ['is', 'am', 'are', 'be'], 2, 'Subjek they memakai to be are.'),
+        q('seed:tka-bing-1#q3', 'Choose the correct sentence.', ['He don\'t like coffee.', 'He doesn\'t likes coffee.', 'He doesn\'t like coffee.', 'He not like coffee.'], 2, 'Kalimat negatif present tense: He does not (doesn\'t) + verb dasar (like).')
+      ]),
+      mk('seed:tka-antro-1', 'Set TKA SMA 2026: Antropologi - Gelombang 1', 'Antropologi', 'SMA', false, [
+        q('seed:tka-antro-1#q0', 'Ilmu yang mempelajari manusia dan kebudayaannya disebut ...', ['Sosiologi', 'Antropologi', 'Psikologi', 'Arkeologi'], 1, 'Antropologi mempelajari manusia dan kebudayaan secara menyeluruh.'),
+        q('seed:tka-antro-1#q1', 'Ciri kebudayaan yang diwariskan dari generasi ke generasi disebut ...', ['difusi', 'enkulturasi', 'pewarisan', 'akulturasi'], 2, 'Pewarisan adalah proses penerusan kebudayaan antargenerasi.'),
+        q('seed:tka-antro-1#q2', 'Proses perpaduan dua kebudayaan tanpa menghilangkan ciri aslinya disebut ...', ['asimilasi', 'akulturasi', 'difusi', 'invensi'], 1, 'Akulturasi adalah perpaduan budaya yang masih mempertahankan ciri khas masing-masing.')
+      ]),
+      mk('seed:sd-mat-1', 'Latihan SD Kelas 4: Matematika Pecahan', 'Matematika', 'SD', false, [
+        q('seed:sd-mat-1#q0', 'Nilai dari 1/2 + 1/4 adalah ...', ['2/6', '3/4', '2/4', '1/6'], 1, 'Samakan penyebut: 2/4 + 1/4 = 3/4.'),
+        q('seed:sd-mat-1#q1', 'Bentuk desimal dari 3/4 adalah ...', ['0,25', '0,50', '0,75', '0,80'], 2, '3 ÷ 4 = 0,75.')
+      ]),
+      mk('seed:smp-ipa-1', 'Latihan SMP Kelas 8: IPA Gaya & Gerak', 'IPA', 'SMP', false, [
+        q('seed:smp-ipa-1#q0', 'Satuan gaya dalam SI adalah ...', ['Joule', 'Newton', 'Watt', 'Pascal'], 1, 'Satuan gaya dalam SI adalah Newton (N).'),
+        q('seed:smp-ipa-1#q1', 'Hukum Newton I menyatakan bahwa ...', ['F = m·a', 'Benda mempertahankan keadaan geraknya jika resultan gaya nol', 'Aksi = reaksi', 'Energi tidak dapat diciptakan'], 1, 'Hukum I Newton (kelembaman): benda diam/bergerak lurus beraturan jika ΣF = 0.')
+      ]),
+      mk('seed:osn-inf-1', 'OSN Informatika: Algoritma & Kompleksitas', 'Informatika', 'SMA', true, [
+        q('seed:osn-inf-1#q0', 'Kompleksitas waktu binary search pada array terurut berukuran n adalah ...', ['O(1)', 'O(log n)', 'O(n)', 'O(n²)'], 1, 'Setiap langkah membagi ruang pencarian menjadi dua → O(log n).'),
+        q('seed:osn-inf-1#q1', 'Struktur data yang menggunakan prinsip LIFO adalah ...', ['Queue', 'Stack', 'Linked List', 'Graph'], 1, 'Stack (tumpukan) menggunakan Last In First Out.')
+      ]),
+      mk('seed:kul-inf-1', 'Kuliah Informatika: Pengantar Ilmu Komputer', 'Informatika', 'KULIAH', false, [
+        q('seed:kul-inf-1#q0', 'Sistem bilangan basis 2 disebut ...', ['Desimal', 'Oktal', 'Biner', 'Heksadesimal'], 2, 'Basis 2 adalah sistem bilangan biner.'),
+        q('seed:kul-inf-1#q1', 'Konversi biner 1011 ke desimal adalah ...', ['9', '11', '13', '15'], 1, '1·2³ + 0·2² + 1·2¹ + 1·2⁰ = 8 + 0 + 2 + 1 = 11.')
+      ])
+    ];
+  }
+
+  /* ---------- Sync dari packs + syllabus engine lama (non-destruktif) ---------- */
   function buildSyllMap(rows) {
     const map = {};
     function walk(node, ctx) {
       if (!node || typeof node !== 'object') return;
-      const lvl = node.lvl || ctx.lvl;
-      const grd = node.grd || ctx.grd;
-      const subj = node.subj || ctx.subj;
+      const lvl = node.lvl || ctx.lvl || '';
+      const grd = node.grd || ctx.grd || '';
+      const subj = node.subj || ctx.subj || '';
       if (Array.isArray(node.chs)) {
         node.chs.forEach((ch) => {
           const chName = ch.ch || ch.title || '';
@@ -188,27 +282,24 @@
   }
 
   async function syncFromApp() {
-    let appDB = null;
+    appDB = await findAppDB();
     let packs = [];
-    for (let i = 0; i < 8; i++) {
-      appDB = await findAppDB();
-      if (appDB) {
+    if (appDB) {
+      for (let i = 0; i < 4; i++) {
         packs = await dbAll(appDB, 'packs');
         if (packs.length) break;
+        await new Promise((r) => setTimeout(r, 300));
       }
-      await new Promise((r) => setTimeout(r, 350));
     }
 
-    const existing = await dbAll(ownDB, 'sets');
-    if (!appDB || !packs.length) {
-      if (!existing.length) await seedDemoSets();
-      return;
-    }
-
-    const syllRows = await dbAll(appDB, 'syll');
+    const syllRows = appDB ? await dbAll(appDB, 'syll') : [];
     const syllMap = buildSyllMap(syllRows);
-    const newSets = [];
 
+    const setMap = {};
+    // 1. Selalu masukkan built-in seed (TKA 2026 & jenjang lain)
+    builtinSets().forEach((s) => { setMap[s.id] = s; });
+
+    // 2. Gabungkan pack dari aplikasi
     packs.forEach((p) => {
       if (!p || !Array.isArray(p.quiz) || !p.quiz.length) return;
       const info = syllMap[p.id] || {};
@@ -216,74 +307,68 @@
       const subject = info.subj || guessSubject(p.id, titleRaw + ' ' + (p.src || ''));
       const level = guessLevel(p.id, info);
       const isOsn = /osn|olimpiade/i.test(p.id + ' ' + titleRaw + ' ' + (p.src || ''));
-      const questions = p.quiz.map((q, i) => ({
-        id: `${p.id}#q${i}`,
-        q: String(q.q || '').trim(),
-        opt: (q.opt || []).map((x) => String(x)),
-        a: Number.isInteger(q.a) ? q.a : 0,
-        exp: String(q.exp || '')
-      })).filter((q) => q.q && q.opt.length >= 2);
 
+      const questions = [];
+      p.quiz.forEach((q, i) => {
+        if (!q || !q.q) return;
+        const opts = Array.isArray(q.opt) ? q.opt.map((x) => String(x)) : [];
+        if (opts.length < 2) return;
+        questions.push({
+          id: `${p.id}#q${i}`,
+          q: String(q.q).trim(),
+          opt: opts,
+          a: normAns(q.a, opts),
+          exp: String(q.exp || '')
+        });
+      });
       if (!questions.length) return;
-      newSets.push({
+
+      setMap[`pack:${p.id}`] = {
         id: `pack:${p.id}`,
         packId: p.id,
-        title: String(titleRaw).length > 70 ? String(titleRaw).slice(0, 70) + '…' : String(titleRaw),
+        title: String(titleRaw),
         subject,
         level,
         isOsn,
+        builtin: false,
         questions,
         updatedAt: Date.now()
-      });
+      };
     });
 
-    if (newSets.length) {
-      await dbClear(ownDB, 'sets');
-      for (const s of newSets) await dbPut(ownDB, 'sets', s);
-    } else if (!existing.length) {
-      await seedDemoSets();
+    const merged = Object.values(setMap);
+    // Simpan ke ownDB jika ada perubahan jumlah/isi
+    const existing = await dbAll(ownDB, 'sets');
+    const sig = (arr) => arr.map((s) => `${s.id}:${s.questions.length}`).sort().join('|');
+    if (sig(existing) !== sig(merged)) {
+      for (const s of merged) await dbPut(ownDB, 'sets', s);
+    }
+    state.sets = merged;
+
+    // Impor progres lama dari app DB 'prog' jika ada
+    if (appDB) {
+      const appProgs = await dbAll(appDB, 'prog');
+      for (const ap of appProgs) {
+        if (!ap || !ap.id) continue;
+        const sid = `pack:${ap.id}`;
+        if (!state.progress[sid]) {
+          const rec = {
+            id: sid,
+            answers: ap.answers || {},
+            index: ap.index || 0,
+            finished: !!(ap.done || ap.finished),
+            updatedAt: ap.updatedAt || Date.now()
+          };
+          state.progress[sid] = rec;
+          await dbPut(ownDB, 'progress', rec);
+        }
+      }
     }
   }
 
-  async function seedDemoSets() {
-    const now = Date.now();
-    const mk = (id, title, subject, level, questions) => ({
-      id, title, subject, level, isOsn: false, questions, updatedAt: now
-    });
-    const q = (id, text, opt, a, exp) => ({ id, q: text, opt, a, exp });
-
-    const sets = [
-      mk('seed:tka-mat-1', 'Set TKA SMA 2026: Matematika - Gelombang 1', 'Matematika', 'SMA', [
-        q('seed:tka-mat-1#q0', 'Jika 2x + 5 = 17, maka nilai x adalah ...', ['4', '5', '6', '7'], 2, '2x = 12 sehingga x = 6.'),
-        q('seed:tka-mat-1#q1', 'Nilai dari 3² + 4² adalah ...', ['12', '20', '25', '30'], 2, '9 + 16 = 25.'),
-        q('seed:tka-mat-1#q2', 'Gradien garis y = 2x − 3 adalah ...', ['−3', '2', '−2', '3'], 1, 'Bentuk y = mx + c, gradien m = 2.'),
-        q('seed:tka-mat-1#q3', 'Rata-rata dari 4, 6, 8, 10 adalah ...', ['6', '7', '8', '9'], 1, '(4+6+8+10)/4 = 7.')
-      ]),
-      mk('seed:tka-mat-2', 'Set TKA SMA 2026: Matematika - Gelombang 2', 'Matematika', 'SMA', [
-        q('seed:tka-mat-2#q0', 'Jika f(x) = 2x + 1, maka f(3) = ...', ['5', '6', '7', '8'], 2, 'f(3) = 2(3)+1 = 7.'),
-        q('seed:tka-mat-2#q1', 'Akar-akar dari x² − 5x + 6 = 0 adalah ...', ['2 dan 3', '1 dan 6', '−2 dan −3', '2 dan −3'], 0, 'Faktorkan (x−2)(x−3)=0 → x=2 atau x=3.')
-      ]),
-      mk('seed:tka-bindo-1', 'Set TKA SMA 2026: Bahasa Indonesia - Gelombang 1', 'Bahasa Indonesia', 'SMA', [
-        q('seed:tka-bindo-1#q0', 'Ide pokok sebuah paragraf biasanya terdapat pada ...', ['kalimat penjelas', 'kalimat utama', 'kalimat terakhir', 'kata hubung'], 1, 'Ide pokok terdapat pada kalimat utama.'),
-        q('seed:tka-bindo-1#q1', 'Kata baku dari "aktifitas" adalah ...', ['aktifitas', 'aktivitas', 'aktif', 'aktifan'], 1, 'Kata baku yang benar adalah aktivitas.'),
-        q('seed:tka-bindo-1#q2', 'Teks yang bertujuan memengaruhi pembaca agar melakukan sesuatu disebut teks ...', ['narasi', 'deskripsi', 'persuasi', 'eksposisi'], 2, 'Teks persuasi bertujuan membujuk/memengaruhi pembaca.')
-      ]),
-      mk('seed:tka-bing-1', 'Set TKA SMA 2026: Bahasa Inggris - Gelombang 1', 'Bahasa Inggris', 'SMA', [
-        q('seed:tka-bing-1#q0', 'She ___ to school every day.', ['go', 'goes', 'going', 'gone'], 1, 'Subjek she memakai verb+s: goes.'),
-        q('seed:tka-bing-1#q1', 'The opposite of "big" is ...', ['tall', 'small', 'long', 'wide'], 1, 'Antonim big adalah small.'),
-        q('seed:tka-bing-1#q2', 'They ___ playing football now.', ['is', 'am', 'are', 'be'], 2, 'Subjek they memakai are.')
-      ]),
-      mk('seed:tka-antro-1', 'Set TKA SMA 2026: Antropologi - Gelombang 1', 'Antropologi', 'SMA', [
-        q('seed:tka-antro-1#q0', 'Ilmu yang mempelajari manusia dan kebudayaannya disebut ...', ['Sosiologi', 'Antropologi', 'Psikologi', 'Arkeologi'], 1, 'Antropologi mempelajari manusia dan kebudayaan.'),
-        q('seed:tka-antro-1#q1', 'Ciri kebudayaan yang diwariskan dari generasi ke generasi disebut ...', ['difusi', 'enkulturasi', 'pewarisan', 'akulturasi'], 2, 'Pewarisan adalah proses kebudayaan diteruskan antargenerasi.')
-      ])
-    ];
-    for (const s of sets) await dbPut(ownDB, 'sets', s);
-  }
-
-  /* ---------- Load & helper ---------- */
   async function loadOwnData() {
-    state.sets = await dbAll(ownDB, 'sets');
+    const sets = await dbAll(ownDB, 'sets');
+    state.sets = sets.length ? sets : builtinSets();
     const progs = await dbAll(ownDB, 'progress');
     state.progress = {};
     progs.forEach((p) => { state.progress[p.id] = p; });
@@ -298,20 +383,23 @@
     await dbPut(ownDB, 'progress', rec);
   }
 
-  function esc(s) {
-    return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({
-      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-    }[c]));
+  async function mirrorToAppDB(set, correct, total, score, mode) {
+    if (!appDB) return;
+    try {
+      await dbPut(appDB, 'scores', {
+        id: `bank-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        lvl: set.level || 'SMA',
+        subj: set.subject || 'Umum',
+        score,
+        correct,
+        total,
+        mode,
+        ts: Date.now()
+      });
+    } catch (e) {}
   }
 
-  function shuffle(arr) {
-    for (let i = arr.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [arr[i], arr[j]] = [arr[j], arr[i]];
-    }
-    return arr;
-  }
-
+  /* ---------- Filter & helper ---------- */
   function matchesFilter(s, filter) {
     if (filter === 'SEMUA') return true;
     if (filter === 'TKA') return (s.level === 'SMA' || s.level === 'SMP') && !s.isOsn;
@@ -327,8 +415,9 @@
     return [...new Set(sets.map((s) => s.subject).filter(Boolean))];
   }
 
-  function isWajib(subject) {
-    if (state.filter === 'SD') return ['Matematika', 'Bahasa Indonesia', 'IPA'].includes(subject);
+  function isWajib(subject, filter) {
+    if (filter === 'SD') return ['Bahasa Indonesia', 'Matematika', 'IPA'].includes(subject);
+    if (filter === 'SMP') return ['Bahasa Indonesia', 'Matematika', 'Bahasa Inggris', 'IPA'].includes(subject);
     return ['Bahasa Indonesia', 'Matematika', 'Bahasa Inggris'].includes(subject);
   }
 
@@ -347,7 +436,12 @@
     subjSets.forEach((s) => {
       total += s.questions.length;
       const rec = state.progress[s.id];
-      if (rec && rec.answers) answered += Object.keys(rec.answers).length;
+      if (rec && rec.answers) {
+        const valid = Object.keys(rec.answers).filter((qid) =>
+          s.questions.some((q) => q.id === qid)
+        ).length;
+        answered += valid;
+      }
     });
     answered = Math.min(answered, total);
     return { total, answered, pct: total ? Math.round((answered / total) * 100) : 0 };
@@ -374,7 +468,7 @@
     return `random:${filter}:${subject}`;
   }
 
-  /* ---------- HTML Bank Soal ---------- */
+  /* ---------- Bank Soal HTML ---------- */
   function subjectBtnHTML(subject, sets) {
     const st = subjectStats(subject, sets);
     const active = subject === state.selectedSubject ? ' active' : '';
@@ -397,13 +491,18 @@
   function setListItemHTML(set) {
     const total = set.questions.length;
     const rec = state.progress[set.id];
-    const answered = rec && rec.answers ? Object.keys(rec.answers).length : 0;
+    const answered = rec && rec.answers
+      ? Object.keys(rec.answers).filter((qid) => set.questions.some((q) => q.id === qid)).length
+      : 0;
+    const badge = rec && rec.finished
+      ? `<span class="ak-badge-green">Selesai</span>`
+      : `<span class="ak-badge-blue">${answered}/${total}</span>`;
     return `<button class="ak-list-item" data-action="ak-open-set" data-id="${esc(set.id)}">
       <div>
         <h4>${esc(set.title)}</h4>
         <p>${esc(set.subject)} · ${answered}/${total} dijawab</p>
       </div>
-      <span class="ak-arrow">›</span>
+      ${badge}
     </button>`;
   }
 
@@ -431,7 +530,9 @@
     if (!set) return '';
     const total = set.questions.length;
     const rec = state.progress[set.id];
-    const answered = rec && rec.answers ? Object.keys(rec.answers).length : 0;
+    const answered = rec && rec.answers
+      ? Object.keys(rec.answers).filter((qid) => set.questions.some((q) => q.id === qid)).length
+      : 0;
     const finished = !!(rec && rec.finished);
     const btnText = finished ? 'Ulangi →' : (answered > 0 ? 'Lanjut →' : 'Mulai →');
     const action = finished ? 'ak-restart-set' : 'ak-open-set';
@@ -455,7 +556,9 @@
     if (!qs.length) return '';
     const rid = randomId(state.filter, subject);
     const rec = state.progress[rid];
-    const answered = rec && rec.answers ? Object.keys(rec.answers).length : 0;
+    const answered = rec && rec.answers
+      ? Object.keys(rec.answers).filter((qid) => qs.some((q) => q.id === qid)).length
+      : 0;
     const total = qs.length;
     const pct = total ? Math.round((answered / total) * 100) : 0;
     return `<div class="ak-sec-head"><span>Latihan acak</span></div>
@@ -493,14 +596,27 @@
       </div>`;
     }
 
-    if (!subjects.includes(state.selectedSubject)) state.selectedSubject = subjects[0];
-    const wajib = subjects.filter(isWajib).sort(wajibSort);
-    const pilihan = subjects.filter((s) => !isWajib(s)).sort((a, b) => a.localeCompare(b));
+    if (!subjects.includes(state.selectedSubject)) {
+      const firstWajib = subjects.filter((s) => isWajib(s, state.filter)).sort(wajibSort)[0];
+      state.selectedSubject = firstWajib || subjects[0];
+    }
+
+    const wajib = subjects.filter((s) => isWajib(s, state.filter)).sort(wajibSort);
+    const pilihan = subjects.filter((s) => !isWajib(s, state.filter)).sort((a, b) => a.localeCompare(b));
 
     const contSet = pickContinueSet(state.selectedSubject, baseSets);
+    const subjSets = baseSets.filter((s) => s.subject === state.selectedSubject);
+
     return `${groupHTML('Wajib', wajib, baseSets)}${groupHTML('Pilihan', pilihan, baseSets)}
       ${continueHTML(contSet)}
-      ${randomHTML(baseSets)}`;
+      ${randomHTML(baseSets)}
+      <div class="ak-sec-head">
+        <span>Paket ${esc(state.selectedSubject)}</span>
+        <span style="font-size:12px;color:var(--muted)">${subjSets.length} paket</span>
+      </div>
+      <div class="ak-list">
+        ${subjSets.map(setListItemHTML).join('') || `<div class="ak-empty">Belum ada paket.</div>`}
+      </div>`;
   }
 
   function bankTabHTML() {
@@ -518,31 +634,27 @@
     <div id="ak-bank-body">${bankBodyHTML()}</div>`;
   }
 
-  /* ---------- HTML tab lain ---------- */
+  /* ---------- Tab lain ---------- */
   function overallStats() {
     let totalQs = 0, answered = 0;
     state.sets.forEach((s) => {
       totalQs += s.questions.length;
       const rec = state.progress[s.id];
-      if (rec && rec.answers) answered += Object.keys(rec.answers).length;
+      if (rec && rec.answers) {
+        answered += Object.keys(rec.answers).filter((qid) =>
+          s.questions.some((q) => q.id === qid)
+        ).length;
+      }
     });
     const hist = state.history || [];
     const avg = hist.length ? Math.round(hist.reduce((n, h) => n + (h.score || 0), 0) / hist.length) : 0;
-    return {
-      totalSets: state.sets.length,
-      totalQs,
-      answered,
-      sessions: hist.length,
-      avg
-    };
+    return { totalSets: state.sets.length, totalQs, answered, sessions: hist.length, avg };
   }
 
   function allSubjectStats() {
     const subjects = uniqueSubjects(state.sets);
-    return subjects.map((subject) => {
-      const st = subjectStats(subject, state.sets);
-      return { subject, ...st };
-    }).sort((a, b) => a.subject.localeCompare(b.subject));
+    return subjects.map((subject) => ({ subject, ...subjectStats(subject, state.sets) }))
+      .sort((a, b) => a.subject.localeCompare(b.subject));
   }
 
   function formatDate(ts) {
@@ -582,12 +694,13 @@
       </div>`;
     } else {
       cont = `<div class="ak-card-green">
-        <div><h3>Mulai belajar hari ini</h3><p>Pilih paket di Bank Soal</p></div>
+        <div><h3>Mulai belajar hari ini</h3><p>Buka Bank Soal TKA / OSN / Kuliah</p></div>
         <button class="ak-btn-green" data-action="ak-tab" data-id="latihan">Buka →</button>
       </div>`;
     }
 
-    return `<div class="ak-title-row"><h1>Beranda</h1></div>
+    return `<div class="ak-top"><div class="ak-logo">CL</div><div class="ak-brand">CendekiaLab <small>Belajar & Bank Soal</small></div></div>
+    <div class="ak-title-row"><h1>Beranda</h1></div>
     <section class="ak-hero-dark">
       <h2>Halo, Fauzan!</h2>
       <p>Terus belajar, wujudkan masa depan terbaikmu ✨</p>
@@ -601,17 +714,19 @@
     </div>
     <div class="ak-sec-head"><span>Akses Cepat</span></div>
     <div class="ak-menu-list">
-      <button class="ak-list-item" data-action="ak-tab" data-id="latihan"><div><h4>🎮 Latihan & Bank Soal</h4><p>Pilih mapel, paket, dan latihan acak</p></div><span class="ak-arrow">›</span></button>
-      <button class="ak-list-item" data-action="ak-tab" data-id="tryout"><div><h4>📝 Tryout</h4><p>Kerjakan paket dengan timer</p></div><span class="ak-arrow">›</span></button>
-      <button class="ak-list-item" data-action="ak-tab" data-id="premium"><div><h4>📊 Rapor & Statistik</h4><p>Lihat progres dan riwayat</p></div><span class="ak-arrow">›</span></button>
-      <button class="ak-list-item" data-action="ak-open-engine" data-id="peta"><div><h4>📖 Pelajaran & Peta</h4><p>Buka peta belajar engine lama</p></div><span class="ak-arrow">›</span></button>
+      <button class="ak-list-item" data-action="ak-tab" data-id="latihan"><div><h4>🎮 Bank Soal & Latihan</h4><p>Filter TKA/SD/SMP/SMA/OSN/Kuliah, Wajib & Pilihan</p></div><span class="ak-arrow">›</span></button>
+      <button class="ak-list-item" data-action="ak-tab" data-id="tryout"><div><h4>📝 Tryout</h4><p>Kerjakan paket dengan timer 30 menit</p></div><span class="ak-arrow">›</span></button>
+      <button class="ak-list-item" data-action="ak-open-engine" data-id="peta"><div><h4>📖 Pelajaran & Peta</h4><p>Pohon silabus SD–Kuliah di engine lama</p></div><span class="ak-arrow">›</span></button>
+      <button class="ak-list-item" data-action="ak-open-engine" data-id="modul"><div><h4>📄 Modul & Rangkuman</h4><p>Reader 4 tab: materi, rangkuman, contoh, kuis</p></div><span class="ak-arrow">›</span></button>
+      <button class="ak-list-item" data-action="ak-tab" data-id="premium"><div><h4>📊 Rapor & Statistik</h4><p>Progres mapel dan riwayat latihan</p></div><span class="ak-arrow">›</span></button>
     </div>`;
   }
 
   function tryoutTabHTML() {
     const sets = state.sets.slice().sort((a, b) => a.subject.localeCompare(b.subject) || a.title.localeCompare(b.title));
-    return `<div class="ak-title-row"><h1>Tryout</h1></div>
-    <p class="ak-desc">Mode tryout memakai timer 30 menit dan penilaian otomatis.</p>
+    return `<div class="ak-top"><div class="ak-logo">CL</div><div class="ak-brand">CendekiaLab <small>Tryout & Ujian</small></div></div>
+    <div class="ak-title-row"><h1>Tryout</h1></div>
+    <p class="ak-desc">Mode tryout memakai timer 30 menit, jawaban bisa diubah, dan penilaian otomatis di akhir.</p>
     ${sets.length ? `<div class="ak-list">${sets.map((s) => `
       <button class="ak-list-item" data-action="ak-start-tryout" data-id="${esc(s.id)}">
         <div><h4>${esc(s.title)}</h4><p>${esc(s.level)} · ${esc(s.subject)} · ${s.questions.length} soal</p></div>
@@ -623,7 +738,8 @@
     const st = overallStats();
     const subjects = allSubjectStats();
     const hist = state.history || [];
-    return `<div class="ak-title-row"><h1>Rapor & Statistik</h1></div>
+    return `<div class="ak-top"><div class="ak-logo">CL</div><div class="ak-brand">CendekiaLab <small>Rapor & Statistik</small></div></div>
+    <div class="ak-title-row"><h1>Premium</h1></div>
     <p class="ak-desc">Semua fitur CendekiaLab gratis. Progres tersimpan lokal di HP.</p>
     <div class="ak-stats-grid">
       <div class="ak-stat"><strong>${st.totalSets}</strong><span>Paket</span></div>
@@ -652,11 +768,14 @@
     const menu = [
       ['peta', '📖', 'Pelajaran & Peta', 'Jelajahi SD–Kuliah di engine lama'],
       ['modul', '📄', 'Modul & Rangkuman', 'Materi, rangkuman, contoh soal'],
+      ['tryout', '📝', 'Tryout & Bank Soal Engine Lama', 'Buka modul tryout bawaan'],
+      ['rapor', '📊', 'Rapor & Statistik Engine Lama', 'Statistik dan skor tersimpan'],
       ['global', '🌐', 'Analisis Global & Lomba', 'Perbandingan & OSN'],
       ['direktori', '🏫', 'Direktori OSN/Jurnal/7 Kampus', 'Referensi'],
       ['pengaturan', '⚙️', 'Pengaturan & Backup', 'Import/Export JSON']
     ];
-    return `<div class="ak-title-row"><h1>Lainnya</h1></div>
+    return `<div class="ak-top"><div class="ak-logo">CL</div><div class="ak-brand">CendekiaLab <small>Menu & Engine Lama</small></div></div>
+    <div class="ak-title-row"><h1>Lainnya</h1></div>
     <div class="ak-menu-list">
       ${menu.map(([id, ico, title, desc]) => `
         <button class="ak-list-item" data-action="ak-open-engine" data-id="${id}">
@@ -667,7 +786,7 @@
     <div class="ak-sec-head"><span>Data Bank Soal</span></div>
     <div class="ak-list">
       <button class="ak-list-item" data-action="ak-sync">
-        <div><h4>🔄 Sinkron dari Pack Materi</h4><p>Ambil kuis dari data pack aplikasi</p></div>
+        <div><h4>🔄 Sinkron dari Pack Materi</h4><p>Gabungkan kuis dari IndexedDB packs ke Bank Soal</p></div>
         <span class="ak-arrow">›</span>
       </button>
       <button class="ak-list-item" data-action="ak-reset-bank">
@@ -695,7 +814,7 @@
       ['lainnya', '▦', 'Lainnya']
     ];
     return `<nav class="ak-bottom" aria-label="Navigasi">${tabs.map(([id, ico, label]) => `
-      <button class="${state.tab === id ? 'active' : ''}" data-action="ak-tab" data-id="${id}">
+      <button class="${state.tab === id ? 'active' : ''} ${id === 'premium' ? 'premium' : ''}" data-action="ak-tab" data-id="${id}">
         <span class="ico">${ico}</span>${label}
       </button>`).join('')}</nav>`;
   }
@@ -704,9 +823,8 @@
   function renderMain() {
     const root = document.getElementById('view-home');
     if (!root) return;
-    root.innerHTML = `<div class="ak-top"><div class="ak-logo">CL</div><div class="ak-brand">CendekiaLab</div></div>
-      ${tabContentHTML()}
-      ${bottomNavHTML()}`;
+    const topBrand = state.tab === 'latihan' ? '' : '';
+    root.innerHTML = `${topBrand}${tabContentHTML()}${bottomNavHTML()}`;
   }
 
   function ensureHome() {
@@ -723,6 +841,7 @@
 
   function showHome() {
     ensureHome();
+    hideOldBanner();
     renderMain();
   }
 
@@ -744,6 +863,25 @@
       r.className = 'ak-runner hidden';
       document.body.appendChild(r);
     }
+    if (!document.getElementById('cl-old-banner')) {
+      const b = document.createElement('button');
+      b.id = 'cl-old-banner';
+      b.className = 'hidden';
+      b.textContent = '✨ Kembali ke UI Baru';
+      b.addEventListener('click', () => showHome());
+      document.body.appendChild(b);
+    }
+  }
+
+  function showOldBanner() {
+    ensureOverlays();
+    const b = document.getElementById('cl-old-banner');
+    if (b) b.classList.remove('hidden');
+  }
+
+  function hideOldBanner() {
+    const b = document.getElementById('cl-old-banner');
+    if (b) b.classList.add('hidden');
   }
 
   function openModal(html) {
@@ -765,8 +903,8 @@
   function openFilterModal() {
     const items = FILTERS.map((f) => `
       <button class="ak-list-item" data-action="ak-filter-set" data-id="${f}">
-        <div><h4>${f === 'SEMUA' ? 'Semua Jenjang' : (f === 'KULIAH' ? 'Kuliah' : f)}</h4>
-        <p>${f === 'TKA' ? 'SMA & SMP (TKA)' : (f === 'OSN' ? 'Olimpiade Sains' : f)}</p></div>
+        <div><h4>${f === 'SEMUA' ? 'Semua Jenjang' : (f === 'KULIAH' ? 'Kuliah' : (f === 'OSN' ? 'OSN (SD/SMP/SMA)' : f))}</h4>
+        <p>${f === 'TKA' ? 'SMA & SMP (TKA)' : (f === 'OSN' ? 'Olimpiade Sains Nasional' : f)}</p></div>
         <span class="ak-arrow">${state.filter === f ? '✓' : '›'}</span>
       </button>`).join('');
     openModal(`<div class="ak-modal-head"><h3>Pilih Filter</h3>
@@ -809,6 +947,7 @@
   function startRunnerTimer() {
     const r = state.runner;
     if (!r) return;
+    stopRunnerTimer();
     r.timeLeft = 30 * 60;
     r.timerId = setInterval(() => {
       if (!state.runner || state.runner !== r) return;
@@ -830,14 +969,12 @@
       rec = { id: r.setId, answers: {}, index: 0, updatedAt: Date.now(), finished: false };
       state.progress[r.setId] = rec;
     }
+    rec.answers = { ...(r.answers || {}) };
+    rec.index = r.index || 0;
     if (r.isRandom) {
-      rec.answers = { ...(r.answers || {}) };
       rec.order = r.order || [];
-      rec.index = r.index || 0;
       rec.finished = false;
     } else {
-      rec.answers = { ...(r.answers || {}) };
-      rec.index = r.index || 0;
       rec.finished = !!r.finished;
     }
     await saveProgress(rec);
@@ -864,6 +1001,9 @@
 
     const total = r.questions.length;
     const pct = total ? Math.round(((r.index + 1) / total) * 100) : 0;
+    const answeredCount = Object.keys(r.answers || {}).filter((qid) =>
+      r.questions.some((x) => x.id === qid)
+    ).length;
     const timer = r.mode === 'tryout' ? `<span id="ak-timer" class="ak-timer">${formatTime(r.timeLeft)}</span>` : '';
     const opts = (q.opt || []).map((text, i) => {
       const letter = String.fromCharCode(65 + i);
@@ -882,7 +1022,7 @@
       </div>
       <div class="ak-runner-meta">
         <span>Soal ${r.index + 1} dari ${total}</span>
-        <span>Terjawab ${Object.keys(r.answers || {}).length}</span>
+        <span>Terjawab ${answeredCount}</span>
       </div>
       <div class="ak-runner-progress"><i style="width:${pct}%"></i></div>
       <div class="ak-q-card"><h3>${esc(q.q)}</h3></div>
@@ -919,7 +1059,7 @@
       <p>Benar ${correct} dari ${total} soal</p>
     </div>
     ${review ? `<div class="ak-sec-head"><span>Pembahasan soal salah</span></div>
-      <div class="ak-review-list">${review}</div>` : ''}
+      <div class="ak-review-list">${review}</div>` : `<div class="ak-empty">Semua jawaban benar! 🎉</div>`}
     <div class="ak-result-actions">
       <button class="ak-btn" data-action="ak-runner-restart">Ulangi</button>
       <button class="ak-btn primary" data-action="ak-runner-close">Tutup</button>
@@ -951,6 +1091,7 @@
       isRandom: false,
       persist: mode !== 'tryout',
       setId,
+      setRef: set,
       title: set.title,
       subject: set.subject,
       questions: set.questions,
@@ -1001,6 +1142,7 @@
       isRandom: true,
       persist: true,
       setId: rid,
+      setRef: { level: state.filter, subject, title: `Latihan Acak ${subject}` },
       title: `Latihan Acak ${subject}`,
       subject,
       questions,
@@ -1057,6 +1199,10 @@
     };
     await dbPut(ownDB, 'history', hist);
     state.history.unshift(hist);
+
+    if (r.setRef) {
+      await mirrorToAppDB(r.setRef, correct, total, score, r.mode);
+    }
     renderRunner();
   }
 
@@ -1083,52 +1229,79 @@
     const el = document.getElementById('ak-runner');
     if (el) { el.classList.add('hidden'); el.innerHTML = ''; }
 
-    if (isRandom) {
-      await startRandom();
-    } else if (mode === 'tryout') {
-      await openSetRunner(setId, 'tryout');
-    } else {
-      await openSetRunner(setId, 'latihan', true);
-    }
+    if (isRandom) await startRandom();
+    else if (mode === 'tryout') await openSetRunner(setId, 'tryout');
+    else await openSetRunner(setId, 'latihan', true);
   }
 
-  /* ---------- Navigasi ke engine lama ---------- */
-  function clickOld(id) {
-    const map = {
-      peta: ['peta', 'pelajaran'],
-      modul: ['modul', 'rangkuman', 'jurnal'],
-      tryout: ['tryout', 'bank soal'],
-      rapor: ['rapor', 'statistik'],
-      global: ['global', 'lomba', 'analisis'],
-      direktori: ['direktori', 'kampus', 'jurnal'],
-      pengaturan: ['pengaturan', 'profil', 'backup']
+  /* ---------- Navigasi ke engine lama (diperbaiki) ---------- */
+  function openOldEngine(view) {
+    hideHome();
+    closeModal();
+    const app = document.getElementById('app');
+    if (app) app.style.display = '';
+
+    const tryClick = () => {
+      const synonyms = {
+        peta: ['peta', 'pelajaran', 'syllabus', 'silabus', 'map'],
+        modul: ['modul', 'rangkuman', 'materi', 'jurnal', 'reader'],
+        tryout: ['tryout', 'bank soal', 'quiz', 'ujian'],
+        rapor: ['rapor', 'statistik', 'skor', 'score', 'progres'],
+        global: ['global', 'analisis', 'lomba', 'osn'],
+        direktori: ['direktori', 'kampus', 'jurnal', 'referensi'],
+        pengaturan: ['pengaturan', 'backup', 'import', 'export', 'setting', 'profil'],
+        beranda: ['beranda', 'home']
+      };
+      const kws = synonyms[view] || [view];
+
+      // 1. Cek atribut data-id / data-view / data-nav / data-route / data-action
+      const nodes = document.querySelectorAll('#app button, #app a, #app [role="button"], #app [data-action], #app [data-id], #app [data-view], #app [data-nav]');
+      for (const n of nodes) {
+        if (n.closest('#view-home,#ak-runner,#ak-modal')) continue;
+        const attrs = [
+          n.dataset.id, n.dataset.view, n.dataset.nav, n.dataset.route,
+          n.dataset.action, n.getAttribute('href')
+        ].filter(Boolean).join(' ').toLowerCase();
+        if (kws.some((k) => attrs.includes(k))) {
+          n.click();
+          return true;
+        }
+      }
+      // 2. Cek teks tombol
+      for (const n of nodes) {
+        if (n.closest('#view-home,#ak-runner,#ak-modal')) continue;
+        const txt = (n.textContent || '').toLowerCase();
+        if (kws.some((k) => txt.includes(k))) {
+          n.click();
+          return true;
+        }
+      }
+      // 3. Coba global function jika ada
+      const fnNames = ['showView', 'renderView', 'navigate', 'nav', 'go', 'openView'];
+      for (const fn of fnNames) {
+        if (typeof window[fn] === 'function') {
+          try { window[fn](view); return true; } catch (e) {}
+        }
+      }
+      return false;
     };
-    const kws = map[id] || [id];
-    const sels = [
-      `[data-action="nav"][data-id="${id}"]`,
-      `[data-nav="${id}"]`,
-      `[data-view="${id}"]`,
-      `[data-route="${id}"]`,
-      `#sidebar [data-id="${id}"]`,
-      `.sidebar [data-id="${id}"]`
-    ];
-    for (const sel of sels) {
-      const el = document.querySelector(sel);
-      if (el && !el.closest('#view-home,#ak-runner,#ak-modal')) {
-        el.click();
-        return true;
+
+    const ok = tryClick();
+    if (!ok) {
+      // Buka drawer/sidebar mobile dulu lalu coba lagi
+      const toggle = document.querySelector('#menuBtn, .menu-btn, .hamburger, [aria-label*="menu" i], [data-action="toggle-sidebar"], [data-action="menu"]');
+      if (toggle && !toggle.closest('#view-home')) {
+        toggle.click();
+        setTimeout(() => {
+          tryClick();
+          showOldBanner();
+        }, 220);
+      } else {
+        showOldBanner();
       }
+    } else {
+      showOldBanner();
     }
-    for (const n of document.querySelectorAll('button,a,[role="button"]')) {
-      if (n.closest('#view-home,#ak-runner,#ak-modal')) continue;
-      const t = (n.textContent || '').toLowerCase();
-      const d = (n.dataset.id || n.dataset.view || '').toLowerCase();
-      if (kws.some((k) => t.includes(k) || d.includes(k))) {
-        n.click();
-        return true;
-      }
-    }
-    return false;
   }
 
   /* ---------- Action handler ---------- */
@@ -1148,13 +1321,11 @@
       state.selectedSubject = id;
       const body = document.getElementById('ak-bank-body');
       if (body) body.innerHTML = bankBodyHTML();
+      else renderMain();
       return;
     }
 
-    if (act === 'ak-filter') {
-      openFilterModal();
-      return;
-    }
+    if (act === 'ak-filter') { openFilterModal(); return; }
 
     if (act === 'ak-filter-set') {
       state.filter = id;
@@ -1164,15 +1335,8 @@
       return;
     }
 
-    if (act === 'ak-close-modal') {
-      closeModal();
-      return;
-    }
-
-    if (act === 'ak-open-sets') {
-      openSetsModal();
-      return;
-    }
+    if (act === 'ak-close-modal') { closeModal(); return; }
+    if (act === 'ak-open-sets') { openSetsModal(); return; }
 
     if (act === 'ak-open-set') {
       await openSetRunner(id, 'latihan', false);
@@ -1194,10 +1358,7 @@
       return;
     }
 
-    if (act === 'ak-history') {
-      openHistoryModal();
-      return;
-    }
+    if (act === 'ak-history') { openHistoryModal(); return; }
 
     if (act === 'ak-clear-history') {
       if (!confirm('Hapus semua riwayat latihan?')) return;
@@ -1226,8 +1387,7 @@
     }
 
     if (act === 'ak-open-engine') {
-      hideHome();
-      setTimeout(() => { clickOld(id); }, 40);
+      openOldEngine(id);
       return;
     }
 
@@ -1301,18 +1461,6 @@
         if (body) body.innerHTML = bankBodyHTML();
       }
     });
-
-    // Kalau user kembali lewat menu Beranda engine lama, tampilkan overlay baru
-    document.addEventListener('click', (e) => {
-      if (e.target.closest && e.target.closest('#view-home,#ak-runner,#ak-modal')) return;
-      const el = e.target.closest ? e.target.closest('button,a,[role="button"]') : null;
-      if (!el) return;
-      const txt = (el.textContent || '').toLowerCase().trim();
-      const id = (el.dataset.id || el.dataset.view || '').toLowerCase();
-      if (id === 'home' || id === 'beranda' || txt === 'beranda') {
-        setTimeout(showHome, 60);
-      }
-    });
   }
 
   /* ---------- Init ---------- */
@@ -1323,21 +1471,15 @@
       await loadOwnData();
     } catch (e) {
       console.warn('[CendekiaBank]', e);
+      state.sets = builtinSets();
     }
     ensureOverlays();
     ensureHome();
     renderMain();
     bindOnce();
-
-    setInterval(() => {
-      if (!document.getElementById('view-home')) {
-        ensureHome();
-        renderMain();
-      }
-    }, 1500);
   }
 
-  window.CendekiaHomeUI = { showHome, hideHome, renderMain };
+  window.CendekiaHomeUI = { showHome, hideHome, renderMain, openOldEngine };
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', init);
