@@ -1,4 +1,4 @@
-const CACHE = 'cendekia-v2';
+const CACHE = 'cendekia-v4';
 const ASSETS = [
   './',
   './index.html',
