@@ -124,3 +124,13 @@ body.cendekia-home{
   .ch-quick{grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
   .ch-quick .q-ico{width:44px;height:44px;font-size:18px}
 }
+.ch-home,
+body.cendekia-home {
+  margin: 0;
+  background: var(--clr-bg);
+  color: var(--clr-text);
+  font-family: Inter, system-ui, -apple-system, sans-serif;
+  padding-bottom: 86px;
+  width: 100%;
+  min-height: 100vh;
+}
