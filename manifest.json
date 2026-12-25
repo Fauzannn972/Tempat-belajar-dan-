@@ -1,0 +1,14 @@
+{
+  "name": "CendekiaLab — Belajar Terstruktur SD–Kuliah",
+  "short_name": "CendekiaLab",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f7f5f0",
+  "theme_color": "#5b8c7b",
+  "description": "Aplikasi belajar tenang bebas distraksi untuk SD, SMP, SMA, dan Kuliah.",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
