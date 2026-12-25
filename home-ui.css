@@ -140,3 +140,22 @@ body.cendekia-home {
   min-height: 100vh;
 }
 .ch-home.hidden { display: none; }
+#view-home.ch-home {
+  display: block;
+  width: 100%;
+  min-height: 100vh;
+  margin: 0;
+  background: var(--clr-bg);
+  color: var(--clr-text);
+  font-family: Inter, system-ui, -apple-system, sans-serif;
+  padding-bottom: 86px;
+}
+#view-home.ch-home.hidden {
+  display: none !important;
+}
+body.home-active #app {
+  display: none !important;
+}
+body.home-active {
+  overflow-y: auto !important;
+}
