@@ -126,6 +126,11 @@ body.cendekia-home{
 }
 .ch-home,
 body.cendekia-home {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   margin: 0;
   background: var(--clr-bg);
   color: var(--clr-text);
@@ -134,3 +139,4 @@ body.cendekia-home {
   width: 100%;
   min-height: 100vh;
 }
+.ch-home.hidden { display: none; }
